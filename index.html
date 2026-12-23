@@ -98,7 +98,7 @@ const count=i=>pluck(M([67,69,71,72,74,76][i%6]),0,.4,.6);
 const stem={hudba:null,zpev:null,ukolebavka:null},LEN={hudba:96,zpev:96,ukolebavka:29.76},clips={},
  names='start cow pig chicks bridge home n1 n2 n3 n4 n5 n6 bye yay1 yay2 yay3 night apple pear plum carrot o s t moles crows fox foxq horse cat service wash pump fuel wheel paint rinse engine bolt light wires sticker horn pole plow sow rain sun vrany harvest uroda c_corn c_carrot c_pumpkin c_wheat c_sunfl garaz nova fixed again gone slow mid fast a_cow a_pig a_sheep a_chick a_duck a_cat a_frog a_horse a_hen a_rabbit hudba zpev ukolebavka'.split(' ');
 const raw=Object.fromEntries(names.map(n=>[n,fetch('audio/'+n+'.mp3').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)]));
-let voice=null,talk=0,pend=null,songOn=false,lullOn=false;
+let voice=null,talk=0,pend=null,songOn=false,lullOn=false,songT0=0;
 function decode(){for(const n of names)raw[n].then(b=>b&&new Promise((ok,no)=>{const p=A.decodeAudioData(b,ok,no);p&&p.catch&&p.catch(no)}).then(d=>{clips[n]=d;if(n==pend){pend=null;say(n)}}).catch(()=>{}))}
 // řekne jednu nebo víc hlášek za sebou; nová hláška nahradí starou
 function say(...ks){if(!A)return;hush();if(!clips[ks[0]]){pend=ks[0];return}pend=null;voice=[];let t=A.currentTime+.05;
@@ -107,13 +107,18 @@ function hush(){if(voice)for(const s of voice)try{s.stop()}catch(e){}voice=null;
 function loopStem(k,t){const s=A.createBufferSource();s.buffer=clips[k];s.loop=true;s.loopEnd=Math.min(LEN[k],clips[k].duration);s.connect(stem[k]);s.start(t)}
 // písnička hraje pořád; když mluví hlas, ustoupí do pozadí, večer ji vystřídá ukolébavka
 function songs(){if(!A)return;const n=A.currentTime;
-  if(!songOn&&clips.hudba&&clips.zpev){songOn=true;loopStem('hudba',n+.1);loopStem('zpev',n+.1)}
+  if(!songOn&&clips.hudba&&clips.zpev){songOn=true;songT0=n+.1;loopStem('hudba',n+.1);loopStem('zpev',n+.1)}
   if(!lullOn&&clips.ukolebavka&&end){lullOn=true;loopStem('ukolebavka',n+.1)}
   const d=talk>n?.24:1,x=end?0:1;stem.hudba.gain.setTargetAtTime(.36*d*x,n,d<1?.07:.35);stem.zpev.gain.setTargetAtTime(.42*(talk>n?.12:1)*x,n,d<1?.07:.35);stem.ukolebavka.gain.setTargetAtTime(end?.4*d:0,n,.4)}
 
 /* ---------- obrázky (vykreslené z 3D modelů, viz zdroje/3d) ---------- */
 let AT=null,pages=[],ready=0;
-fetch('img/atlas.json').then(r=>r.json()).then(a=>Promise.all(a.pages.map((p,i)=>new Promise((ok,no)=>{const m=new Image();m.onload=()=>{pages[i]=m;ready+=1/a.pages.length;ok()};m.onerror=no;m.src='img/'+p}))).then(()=>{AT=a.s})).catch(()=>{});
+const listy=(d,pg,f)=>fetch(d+'atlas.json').then(r=>r.json()).then(a=>Promise.all(a.pages.map((p,i)=>new Promise((ok,no)=>{const m=new Image();m.onload=()=>{pg[i]=m;f(1/a.pages.length);ok()};m.onerror=no;m.src=d+p}))).then(()=>a.s));
+listy('img/',pages,q=>{ready+=q}).then(a=>{AT=a;return listy('tanec/',tpages,()=>{})}).then(a=>{TAN=a}).catch(()=>{});
+// tančící zvířátka (16 snímků na dvě doby písničky) se načítají až po spuštění hry; dokud nejsou, kreslí se obyčejná
+let TAN=null;const tpages=[],DOBA=1.2;
+const rytmus=()=>songT0&&A?(A.currentTime-songT0)/DOBA:T/DOBA;
+function tanci(k,f){const a=TAN&&TAN[k+((Math.floor(f*16)%16+16)%16)];if(!a)return kin(k,1);const[p,x,y,w,h,ax,ay,q]=a;g.drawImage(tpages[p],x,y,w,h,-ax/q,-ay/q,w/q,h/q)}
 // nakreslí obrázek n kotvou na 0,0 (u stojících věcí zem pod nohama); lo = jen spodní část od daného podílu výšky
 function spr(n,lo=0){const a=AT[n];if(!a)return;const[p,x,y,w,h,ax,ay,k]=a,c=h*lo;g.drawImage(pages[p],x,y+c,w,h-c,-ax/k,(c-ay)/k,w/k,(h-c)/k)}
 const put=(n,x,y,s=1,rot=0,sy=s)=>at(x,y,s,()=>spr(n),rot,sy);
@@ -203,7 +208,7 @@ const uloz=()=>{try{localStorage.setItem('traktor-garaz',JSON.stringify({g:garaz
 const SPEED=[60,110,175],SPN=['slow','mid','fast'],SPK=['snail','turtle','rabbit'];
 const GAP=1250,wait=(t,f)=>later.push([t,f]);
 const nearStop=(x,d)=>mode=='party'?Math.abs(x-W/2)<430:stops.some(s=>x>s.x-d*.4&&x<s.x+(s.k=='home'?900:s.k=='service'||s.k=='crows'?d+240:d+180));
-const RIDE=300,PARTY=15;let rideT=0,party=0; // volná jízda trvá 5 minut, závěrečná scéna 15 vteřin
+const RIDE=300,PARTY=20;let rideT=0,party=0; // volná jízda trvá 5 minut, závěrečná scéna 20 vteřin
 const prog=()=>mode=='party'?.745:mode=='story'?cl(pos/(stops[stops.length-1].x)):mode=='free'?mix(.06,.745,cl(rideT/RIDE)):.3;
 function spark(x,y,n=10,c=['#ffd84a','#ff7fa8','#fff','#7cc0fa','#8fe07a'],sp=260){for(let i=0;i<n&&fx.length<260;i++){const a=rnd(TAU),s=rnd(sp,sp*.3);fx.push({x,y,vx:cos(a)*s,vy:sin(a)*s-120,g:420,l:rnd(1,.5),r:rnd(9,4),c:c[Math.random()*c.length|0],w:0})}}
 function hearts(x,y,n=4){for(let i=0;i<n;i++)fx.push({x:x+rnd(40,-40),y:y+rnd(10,-20),vx:rnd(30,-30),vy:rnd(-90,-150),g:0,l:1.3,r:rnd(1.3,.7),h:1,w:0})}
@@ -362,7 +367,7 @@ TK.pole={say:s=>['pole'],bub(){},
    if(s.step=='vrany')for(const c of s.cr){const X=zahon(c.i),t=cl(c.t);if(t<1)at(mix(W+140,X,t),mix(60,GY+20,t)-sin(t*3.14)*40,.85,()=>spr('crowfly'),sin(T*18)*.12);else{sh(X,GY+44,36,7);at(X,GY+44,1.05,()=>kin('crow'),sin(T*6+c.i)*.07)}}
    if(s.step=='rain'&&s.cx!=null&&!(s.busy&&s.c>2))at(s.cx,GY-160,1.15+(s.rain>0?sin(T*20)*.03:sin(T*3)*.02),()=>spr('raincl'));
    if(s.step=='sun'&&!s.busy){g.globalAlpha=.6+.4*sin(T*6);g.strokeStyle='#fff';g.lineWidth=8;g.beginPath();g.arc(sunP[0],sunP[1],84,0,TAU);g.stroke();g.globalAlpha=1}
-   if(s.feast){const k=PLOD[s.crop][1],u=cl(s.feast/.8),e=1-(1-u)**2;for(const d of[-1,1]){const x=mix(W/2+d*(W/2+120),W/2+d*Math.min(190,W*.2),e),y=GY+74-Math.abs(sin(s.feast*6+d))*(u<1?26:14);sh(x,GY+76,70,11);at(x,y,k=='chick'?2:1.45,()=>kin(k,s.feast>1.2))}at(W/2,GY+22+sin(T*4)*5,1.5,()=>mid(s.crop,105))}},
+   if(s.feast){const k=PLOD[s.crop][1],u=cl(s.feast/.8),e=1-(1-u)**2;for(const d of[-1,1]){const x=mix(W/2+d*(W/2+120),W/2+d*Math.min(190,W*.2),e),y=GY+74-Math.abs(sin(s.feast*6+d))*(u<1?26:14);sh(x,GY+76,70,11);at(x,y,(k=='chick'?2:1.4)*-d,()=>tanci(k,rytmus()+(d>0?.5:0)),0,k=='chick'?2:1.4)}at(W/2,GY+22+sin(T*4)*5,1.5,()=>mid(s.crop,105))}},
   front(s){if(!(s.step=='harvest'||s.feast)||!s.sk&&!s.m)return;const z=Math.min(1,(W-30)/ZAHONU/110);for(let i=0;i<ZAHONU;i++){const x=px(i,ZAHONU);if(i<(s.sk||0)){glow(x,FY+4,62*z,56*z);sh(x,FY+44*z,36*z,7);at(x,FY+4-(s.feast?Math.abs(sin(T*6+i*.8))*10:0),z,()=>mid(s.crop,84))}else{g.globalAlpha=.4;E(x,FY+8,26*z,26*z,'#fff');g.globalAlpha=1}}}};
 // garáž: pět stání, prázdná ukazují stín traktoru, který ještě chybí
 const stani=i=>{const c=W>H?5:2,r=Math.ceil(5/c),w=W/c,t=100,h=Math.min((H-t-20)/r,W>H?460:380),y0=t+(H-t-20-h*r)/2;return[w*(i%c+.5)+(c==2&&i==4?w/2:0),y0+h*((i/c|0)+1)-h*.16,Math.min(w/310,h/330,1.25),w,h]};
@@ -442,15 +447,18 @@ let shown=0;const hop={};
 const CAST=()=>{const w=Math.min(W,1300),f=(i,n)=>W/2-w/2+w*(i+.5)/n,b=GY+52,c=Math.min(FY+62,H-22);
   return[['horse',f(.12,7),b,1.12],['cow',f(1.22,7),b+8,1.12],['sheep',f(4.85,7),b+8,1.2],['pig',f(5.95,7),b,1.2],['cat',f(0,6),c,1.2],['rabbit',f(1,6),c+6,1.25],['frog',f(2,6),c,1.4],['chick',f(3,6),c+6,1.7],['hen',f(4,6),c,1.2],['duck',f(5,6),c+6,1.15]]};
 function partyUpdate(dt){cam=0;v=0;party+=dt;TX=W/2;const c=CAST();
-  while(shown<c.length&&party>.7+shown*.24){const[k,x,y]=c[shown++];snd.pop();spark(x,y-60,8);hop[k]=.5}
+  while(shown<c.length&&party>1.2+shown*.2){const[k,x,y]=c[shown++];snd.pop();spark(x,y-60,8);hop[k]=.5}
   for(const k in hop)hop[k]=Math.max(0,hop[k]-dt);
   if(party>3.2&&party-dt<=3.2){snd.yay();say('bye');spark(W/2,GY-190,50)}
   if(party>3.4&&Math.random()<dt*2.2&&party<PARTY-.5){const[k,x,y,s]=c[Math.random()*c.length|0];hop[k]=.5;if(talk<(A?A.currentTime:0))snd.smich();hearts(x,y-110*s,2)}
   if(party>4&&Math.random()<dt*1.3)spark(rnd(W*.95,W*.05),rnd(GY*.7,60),16);
   if(party>PARTY&&!wipe)start('menu')}
 function partyDraw(){const k=W<1000?.9:1.1;sh(W/2,GY,200*k,16);put('barn1',W/2,GY-2,k);glow(W/2,GY-66*k,170*k,140*k,warmC);
-  at(W/2,GY+44,1,()=>tractor({c:partyC,stick:partyC=='blue'&&moje!='blue'?null:garaz[partyC],rot:0,bob:sin(T*9)*1.4,lights:1}));
-  CAST().forEach(([n,x,y,s],i)=>{const u=cl((party-.7-i*.24)*4);if(!u)return;const q=sin(T*11+i*1.7),j=jump(hop[n]||0)+Math.abs(sin(T*5.5+i))*7;sh(x+4,y,56*s*u,10*s);at(x,y-j,s*u,()=>kin(n,party>1.2),q*.02,s*u*(1+q*.035))})}
+  at(W/2,GY+44-Math.abs(sin(rytmus()*TAU))*7,1,()=>tractor({c:partyC,stick:partyC=='blue'&&moje!='blue'?null:garaz[partyC],rot:0,bob:sin(T*9)*1.4,lights:1}));
+  // přiběhnou z obou stran, pak tančí do rytmu; každá osmá doba je společný výskok a sousedé se k sobě střídavě otáčejí
+  const b=rytmus();CAST().forEach(([n,x,y,s],i)=>{const u=cl((party-.5-i*.2)/.9),l=x<W/2?-1:1;if(!u)return;
+    const e=1-(1-u)**2,f=b+(i%3)*.06,X=mix(W/2+l*(W/2+170),x,e)+(u<1?0:sin(f*TAU)*12),q=((f%4)+4)%4,sk=u<1?Math.abs(sin(u*TAU*1.5))*34:q>3.5?sin((q-3.5)*TAU)*42:0,o=Math.floor(f/4)+i&1?1:-1,z=cl(q/.09)*2-1,sm=u<1?l:q<.09?o*z:o;
+    sh(X+4,y,56*s*(1-sk/160),10*s);at(X,y-jump(hop[n]||0)-sk,s*(sm||.05),()=>tanci(n,f),0,s*(1+(sk?.05:0)))})}
 const FS=k=>k=='chick'?1.5:k=='frog'||k=='hen'||k=='rabbit'?1.3:k=='horse'?1:1.12;
 const xy=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/S,(e.clientY-r.top)/S]};
 cv.addEventListener('pointerdown',e=>{e.preventDefault();audio();cv.focus({preventScroll:true});const[x,y]=xy(e);for(const b of btns())if(near(x,y,b.x,b.y,40)){press={k:b.k,t:0,id:e.pointerId};return}
